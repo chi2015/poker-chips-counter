@@ -166,3 +166,10 @@
     align-self: flex-end;
   }
 }
+
+.home-version {
+  margin-top: 2rem;
+  text-align: center;
+  font-size: 0.75rem;
+  opacity: 0.5;
+}

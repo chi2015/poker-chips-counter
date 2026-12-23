@@ -1,3 +1,4 @@
+/* global __APP_VERSION__ */
 import React from 'react'
 import { useGame } from '../../store/gameStore.jsx'
 import './Home.css'
@@ -102,6 +103,7 @@ export default function Home() {
           </div>
         </div>
       )}
+      <div className="home-version">Version {__APP_VERSION__}</div>
     </div>
   )
 }
