@@ -8,9 +8,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 npm run dev      # Start dev server on port 3000
 npm run build    # Production build → dist/
 npm run preview  # Preview production build locally
+npm test         # Engine tests (plain Node script, no dependencies)
 ```
 
-No test runner or linter is configured.
+No linter is configured. Node here is v16: no `node:test`, no `structuredClone`.
 
 ## Architecture
 
@@ -18,28 +19,23 @@ React + Vite SPA. No backend — fully client-side with localStorage persistence
 
 **Navigation** is screen-based (not a router library). `App.jsx` renders one screen at a time based on `currentScreen` in global state: `home` → `tableSetup` → `playerSetup` → `game`.
 
-**State management** lives entirely in [src/store/gameStore.jsx](src/store/gameStore.jsx) — a single React Context + `useReducer`. All game mutations go through dispatched actions (e.g. `PLAYER_BET`, `NEXT_STAGE`, `AWARD_POT`). Components call `useGame()` to access state and dispatch.
+**Poker rules** live in [src/engine/](src/engine/) — pure JS, no React, covered by [src/engine/poker.test.js](src/engine/poker.test.js) (including a random-play chip-conservation test). Change rules there, never in components.
+- [poker.js](src/engine/poker.js) — table/players, button and blinds (dead button rule), betting (min raise, short all-ins that don't reopen raising, uncalled bets returned), streets, showdown awards with odd chips, eliminations and places. Every command takes a table and returns a new one, or the same object if the command is illegal.
+- [pots.js](src/engine/pots.js) — main and side pots from each player's `committed` chips.
+- [blinds.js](src/engine/blinds.js) — blind ladder and the pausable level clock.
 
-**State shape:**
-```js
-{
-  tables: Table[],        // persisted across sessions
-  currentTableId: string,
-  currentScreen: string
-}
-```
+**State management** is [src/store/gameStore.jsx](src/store/gameStore.jsx): a React Context + `useReducer` that routes actions (`PLAYER_ACTION`, `DEAL_NEXT`, `AWARD_POTS`, `NEXT_HAND`, `SET_CLOCK_RUNNING`, `UNDO`, …) to the engine, keeps a per-table undo `history`, and migrates tables saved before the engine rewrite (no `schema`). Components call `useGame()` / `useCurrentTable()`; `useNow()` ticks for the clock.
+
+**State shape:** `{ tables: Table[], currentTableId, currentScreen }`.
 
 **Table shape (key fields):**
-- `players[]` — each has `chips`, `currentBet`, `totalBet`, `status` (`'active'|'folded'|'all-in'`), `isDealer`, `isActive`, `hasActed`
-- `stage` — `'preflop'|'flop'|'turn'|'river'`
-- `pot`, `currentBet`, `pots[]` — betting state; `pots` holds side pots for all-in scenarios
-- `showWinner`, `gameStarted`, `roundComplete` — game lifecycle flags
+- `ante` — `'none'` or `'bb'` (big blind ante: the BB also posts an ante of one BB after the blind; dead money for the main pot, kept in the player's `ante`, not in `bet`/`committed`)
+- `mode` — `'timer'` (levels of `levelMinutes`, `clock`) or `'orbit'` (level up once every live player paid the BB, tracked in `orbitBigBlinds`); `startBlinds`, `levelIndex`
+- `players[]` — seating order, never shortened: busted players stay with `status: 'out'` so the button can move over empty seats. Each has `chips`, `bet` (this street), `committed` (this hand), `status` (`'active'|'allin'|'folded'|'out'`), `hasActed`, `actedAgainst`, `place`
+- `status` — `'setup'|'playing'|'finished'`
+- `hand` — `stage` (`'preflop'|'flop'|'turn'|'river'|'showdown'|'done'`), `buttonSeat`/`sbSeat`/`bbSeat`, `deadSmallBlind`, `deadButton`, `sb`/`bb`/`ante`, `currentBet`, `lastRaise`, `toAct` (seat index, `null` when the betting round is over), `results`, `eliminated`
 
-**Pot calculation** is in [src/utils/potCalculator.js](src/utils/potCalculator.js). It builds main pot + side pots from players' `totalBet` values and their eligibility. Side pot logic is the most complex part of the codebase.
-
-**Betting round completion** is determined inside the reducer: a round is complete when all active (non-folded, non-all-in) players have `hasActed === true` and `currentBet` matches the table's `currentBet`.
-
-**Blind posting** happens at game start: the reducer finds dealer position and auto-posts small/big blind amounts, deducting from the relevant players' chip counts.
+Pots are never stored: derive them with `handPots(table)`. Level changes take effect at the start of the next hand.
 
 ## Versioning
 

@@ -137,9 +137,13 @@ export default function PlayerSetup() {
 
       {/* Start game button */}
       <div className="player-setup-footer">
-        {table.players.length < 2 && (
+        {table.players.length < 2 ? (
           <p className="player-setup-warning">
             Need at least 2 players to start
+          </p>
+        ) : (
+          <p className="player-setup-warning">
+            Add players in seating order, clockwise. Player 1 starts on the button.
           </p>
         )}
         <button

@@ -70,3 +70,38 @@
   padding: 0.85rem;
   font-size: 1rem;
 }
+
+.tourn-undo-btn {
+  width: 100%;
+  margin-top: 0.6rem;
+  padding: 0.5rem;
+  font-size: 0.85rem;
+}
+
+.tourn-standings {
+  list-style: none;
+  margin: -1rem 0 1.5rem;
+  text-align: left;
+  max-height: 30vh;
+  overflow-y: auto;
+}
+
+.tourn-standings li {
+  display: grid;
+  grid-template-columns: 3rem 1fr auto;
+  gap: 0.5rem;
+  padding: 0.3rem 0.25rem;
+  border-bottom: 1px solid var(--border-card);
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+}
+
+.tourn-standings li:first-child {
+  color: var(--gold);
+  font-weight: 700;
+}
+
+.tourn-standings-hand {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}

@@ -1,5 +1,8 @@
 import React from 'react'
 import { useGame, useCurrentTable } from '../../store/gameStore.jsx'
+import { STAGES, handPots, bettingPossible } from '../../engine/poker.js'
+import { potTotal } from '../../engine/pots.js'
+import { chips } from '../../utils/format.js'
 import PlayerCard from '../PlayerCard/PlayerCard.jsx'
 import ActionPanel from '../ActionPanel/ActionPanel.jsx'
 import PotDisplay from '../PotDisplay/PotDisplay.jsx'
@@ -15,133 +18,110 @@ const STAGE_LABELS = {
   river: 'River',
 }
 
-const STAGE_ORDER = ['preflop', 'flop', 'turn', 'river']
-
 export default function Game() {
   const { dispatch } = useGame()
   const table = useCurrentTable()
+  if (!table || !table.hand) return null
 
-  if (!table) return null
-
-  const currentStageIdx = STAGE_ORDER.indexOf(table.stage)
-  const isLastStage = currentStageIdx === STAGE_ORDER.length - 1
-
-  const activePlayer = table.players[table.activePlayerIndex]
-  const activePlayers = table.players.filter(p => p.status === 'active')
-  const allInPlayers = table.players.filter(p => p.status === 'all-in')
-
-  const canAdvanceStage = table.roundComplete && !table.showWinner
-  const allAllIn = activePlayers.length === 0 && allInPlayers.length >= 2
-  const inHandPlayers = table.players.filter(p => p.status !== 'folded')
-  const noMoreBetting = activePlayers.length <= 1 && inHandPlayers.length >= 2
-
-  function handleNextStage() {
-    dispatch({ type: 'NEXT_STAGE' })
-  }
-
-  function handleHome() {
-    dispatch({ type: 'NAVIGATE', payload: 'home' })
-  }
+  const { hand } = table
+  const stageIdx = STAGES.indexOf(hand.stage) === -1 ? STAGES.length : STAGES.indexOf(hand.stage)
+  const pots = handPots(table)
+  const bettingStage = STAGES.includes(hand.stage)
+  const roundOver = bettingStage && hand.toAct == null
+  const nextStage = STAGES[stageIdx + 1]
+  const canBet = bettingPossible(table)
+  const canUndo = (table.history ?? []).length > 0
 
   return (
     <div className="game-screen">
-      {/* Top bar */}
       <div className="game-topbar">
-        <button className="btn-ghost game-home-btn" onClick={handleHome}>
+        <button className="btn-ghost game-home-btn" onClick={() => dispatch({ type: 'NAVIGATE', payload: 'home' })}>
           ← Home
         </button>
         <div className="game-topbar-center">
-          <span className="game-table-name">{table.name}</span>
+          <span className="game-table-name">
+            {table.name} · Hand #{hand.number}
+          </span>
           <div className="game-stages">
-            {STAGE_ORDER.map((stage, i) => (
+            {STAGES.map((stage, i) => (
               <span
                 key={stage}
-                className={[
-                  'game-stage-pip',
-                  i < currentStageIdx ? 'stage-done' : '',
-                  i === currentStageIdx ? 'stage-current' : '',
-                  i > currentStageIdx ? 'stage-future' : '',
-                ].filter(Boolean).join(' ')}
-                title={STAGE_LABELS[stage]}
+                className={`game-stage-pip ${
+                  i < stageIdx ? 'stage-done' : i === stageIdx ? 'stage-current' : 'stage-future'
+                }`}
               >
                 {STAGE_LABELS[stage]}
               </span>
             ))}
           </div>
-          {!table.levelDurationMinutes && (
-            <span className="game-blinds-info">
-              {table.smallBlind}/{table.bigBlind}
-            </span>
-          )}
         </div>
         <div className="game-topbar-right">
-          <PotDisplay pot={table.pot} />
+          <PotDisplay pot={potTotal(table.players)} />
         </div>
       </div>
 
-      {/* Blind timer — shows level, countdown, and current/next blinds in brackets */}
       <BlindTimer />
 
-      {/* Dead small blind notice (Dead Button Rule) */}
-      {table.deadSmallBlind && table.stage === 'preflop' && (
+      {bettingStage && pots.length > 1 && (
+        <div className="game-side-pots-bar">
+          {pots.map((pot, i) => (
+            <span key={i} className="game-side-pot-chip">
+              <span className="game-side-pot-label">{i === 0 ? 'Main pot' : `Side pot ${i}`}</span>
+              <span className="game-side-pot-amount">{chips(pot.amount)}</span>
+              <span className="game-side-pot-label">{pot.eligible.length} players</span>
+            </span>
+          ))}
+        </div>
+      )}
+
+      {hand.stage === 'preflop' && (hand.deadSmallBlind || hand.deadButton) && (
         <div className="game-dead-sb-bar">
-          Dead small blind — a player was eliminated in the previous hand
+          {[hand.deadButton && 'Dead button', hand.deadSmallBlind && 'no small blind this hand']
+            .filter(Boolean)
+            .join(' · ')}{' '}
+          — a player was eliminated last hand
         </div>
       )}
 
-      {/* Current bet indicator */}
-      {table.currentBet > 0 && (
+      {bettingStage && hand.currentBet > 0 && (
         <div className="game-current-bet-bar">
-          <span className="game-current-bet-label">Current Bet:</span>
-          <span className="game-current-bet-value">{table.currentBet}</span>
+          <span className="game-current-bet-label">Current bet:</span>
+          <span className="game-current-bet-value">{chips(hand.currentBet)}</span>
         </div>
       )}
 
-      {/* Player grid */}
       <div className="game-players-grid">
-        {table.players.map(player => (
-          <PlayerCard key={player.id} player={player} />
+        {table.players.map((player, seat) => (
+          <PlayerCard key={player.id} player={player} seat={seat} hand={hand} />
         ))}
       </div>
 
-      {/* Action panel */}
-      {!table.showWinner && activePlayer && activePlayer.status === 'active' && (
+      {hand.toAct != null && (
         <div className="game-action-section">
           <ActionPanel />
         </div>
       )}
 
-      {/* Stage controls */}
-      {!table.showWinner && (
-        <div className="game-stage-controls">
-          {allAllIn && (
-            <div className="game-allin-notice">
-              All players are all-in — run out the board
-            </div>
-          )}
+      <div className="game-stage-controls">
+        {roundOver && !canBet && (
+          <div className="game-allin-notice">No more betting is possible: deal out the board</div>
+        )}
+        {roundOver && nextStage && (
+          <button className="btn-primary game-next-stage-btn" onClick={() => dispatch({ type: 'DEAL_NEXT' })}>
+            Deal {STAGE_LABELS[nextStage]} →
+          </button>
+        )}
+        {roundOver && canBet && <div className="game-round-status">Betting round complete</div>}
+        <button
+          className="btn-ghost game-undo-btn"
+          disabled={!canUndo}
+          onClick={() => dispatch({ type: 'UNDO' })}
+        >
+          ↶ Undo
+        </button>
+      </div>
 
-          {(canAdvanceStage || allAllIn) && (
-            <button
-              className="btn-primary game-next-stage-btn"
-              onClick={handleNextStage}
-            >
-              {isLastStage || noMoreBetting ? 'Showdown' : `Deal ${STAGE_LABELS[STAGE_ORDER[currentStageIdx + 1]] || 'Next'} →`}
-            </button>
-          )}
-
-          {table.roundComplete && (
-            <div className="game-round-status">
-              Betting complete
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Winner modal */}
-      <WinnerModal />
-
-      {/* Tournament winner modal */}
-      <TournamentWinnerModal />
+      {table.status === 'finished' ? <TournamentWinnerModal /> : <WinnerModal />}
     </div>
   )
 }

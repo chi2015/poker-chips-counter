@@ -28,8 +28,10 @@
   box-shadow: 0 0 12px rgba(230, 126, 34, 0.2);
 }
 
-.player-card--current {
-  /* highlight for self in multiplayer — can be extended */
+.player-card--out {
+  border-style: dashed;
+  opacity: 0.35;
+  min-height: 0;
 }
 
 /* Active pulse animation */

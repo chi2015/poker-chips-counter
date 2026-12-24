@@ -1,176 +1,98 @@
 import React, { useState, useEffect } from 'react'
 import { useGame, useCurrentTable } from '../../store/gameStore.jsx'
+import { legalActions } from '../../engine/poker.js'
+import { potTotal } from '../../engine/pots.js'
+import { chips } from '../../utils/format.js'
 import './ActionPanel.css'
 
 export default function ActionPanel() {
   const { dispatch } = useGame()
   const table = useCurrentTable()
-  const [betInput, setBetInput] = useState('')
-  const [betError, setBetError] = useState('')
+  const [amount, setAmount] = useState('')
+  const [error, setError] = useState('')
 
-  const activePlayer = table?.players[table.activePlayerIndex]
+  const legal = table ? legalActions(table) : null
+  const turnKey = table ? `${table.hand?.number}-${table.hand?.stage}-${table.hand?.toAct}-${table.hand?.currentBet}` : ''
 
-  // Reset bet input when active player changes
   useEffect(() => {
-    setBetInput('')
-    setBetError('')
-  }, [table?.activePlayerIndex])
+    setAmount('')
+    setError('')
+  }, [turnKey])
 
-  if (!table || !activePlayer || activePlayer.status !== 'active') {
-    return null
+  if (!legal) return null
+
+  const { player, toCall, callAmount, minRaiseTo, maxRaiseTo } = legal
+  const hand = table.hand
+  // A full raise is possible only if the stack covers the minimum; otherwise just all-in.
+  const canSizeRaise = legal.canRaise && maxRaiseTo > minRaiseTo
+  const raiseWord = legal.isBet ? 'Bet' : 'Raise to'
+
+  function send(type, value) {
+    dispatch({ type: 'PLAYER_ACTION', payload: { type, amount: value } })
   }
 
-  const { currentBet, bigBlind } = table
-  const toCall = currentBet - activePlayer.currentBet
-  const canCheck = toCall === 0
-  const canCall = toCall > 0 && activePlayer.chips > 0
-  const callAmount = Math.min(toCall, activePlayer.chips)
-  const isCallAllIn = callAmount >= activePlayer.chips
-
-  // Minimum raise = current bet + big blind (or double current bet if > 0)
-  const minRaise = currentBet > 0
-    ? currentBet + Math.max(bigBlind, currentBet)
-    : bigBlind
-
-  const canBet = currentBet === 0 && activePlayer.chips > 0
-  const canRaise = currentBet > 0 && activePlayer.chips > toCall
-
-  function validateBet(value) {
-    const amount = Number(value)
-    if (!value || isNaN(amount)) return 'Enter a valid amount'
-    if (amount <= 0) return 'Amount must be > 0'
-    if (amount > activePlayer.chips) return `Max: ${activePlayer.chips}`
-    return ''
+  function submitRaise() {
+    const to = Math.floor(Number(amount))
+    if (!amount || !Number.isFinite(to)) return setError('Enter an amount')
+    if (to > maxRaiseTo) return setError(`Max ${chips(maxRaiseTo)} (all-in)`)
+    if (to < minRaiseTo) return setError(`Minimum ${legal.isBet ? 'bet' : 'raise to'} ${chips(minRaiseTo)}`)
+    send(to === maxRaiseTo ? 'allin' : 'raise', to)
   }
 
-  function validateRaise(value) {
-    const total = Number(value)
-    if (!value || isNaN(total)) return 'Enter a valid amount'
-    if (total <= currentBet) return `Must be > ${currentBet} (current bet)`
-    const additional = total - activePlayer.currentBet
-    if (additional > activePlayer.chips) return `Not enough chips (have ${activePlayer.chips})`
-    return ''
-  }
-
-  function handleFold() {
-    dispatch({ type: 'PLAYER_FOLD' })
-  }
-
-  function handleCheck() {
-    // Check = bet 0 (when no current bet)
-    // We treat it as a "call" of 0
-    dispatch({ type: 'PLAYER_CALL' })
-  }
-
-  function handleCall() {
-    dispatch({ type: 'PLAYER_CALL' })
-  }
-
-  function handleBet() {
-    const err = validateBet(betInput)
-    if (err) { setBetError(err); return }
-    dispatch({ type: 'PLAYER_BET', payload: { amount: Number(betInput) } })
-    setBetInput('')
-    setBetError('')
-  }
-
-  function handleRaise() {
-    const err = validateRaise(betInput)
-    if (err) { setBetError(err); return }
-    dispatch({ type: 'PLAYER_RAISE', payload: { amount: Number(betInput) } })
-    setBetInput('')
-    setBetError('')
-  }
-
-  function handleAllIn() {
-    dispatch({ type: 'PLAYER_ALL_IN' })
-  }
-
-  function handleBetKeyDown(e) {
-    if (e.key === 'Enter') {
-      if (canBet) handleBet()
-      else if (canRaise) handleRaise()
-    }
-  }
-
-  function setQuickBet(amount) {
-    setBetInput(String(Math.min(amount, activePlayer.chips)))
-    setBetError('')
-  }
-
-  // Quick bet presets — stage-aware
-  const potAmount = table.pot
-  const isPreflop = table.stage === 'preflop'
-  // For raises the input is total-bet, so pot-sized amounts include the call
-  const potOffset = canRaise ? currentBet : 0
-
-  const presets = isPreflop
+  // Quick sizes, as the total bet after the raise.
+  const pot = potTotal(table.players)
+  const target = player.bet + toCall
+  const potFraction = f => target + Math.round(f * (pot + toCall))
+  const presets = (hand.stage === 'preflop'
     ? [
-        { label: '2BB',   amount: bigBlind * 2 },
-        { label: '3BB',   amount: bigBlind * 3 },
-        { label: 'Pot',   amount: potAmount + potOffset },
+        { label: 'Min', value: minRaiseTo },
+        { label: '2.5×', value: Math.round(hand.currentBet * 2.5) },
+        { label: '3×', value: hand.currentBet * 3 },
+        { label: 'Pot', value: potFraction(1) },
       ]
     : [
-        { label: 'Pot/3', amount: Math.floor(potAmount / 3) + potOffset },
-        { label: 'Pot/2', amount: Math.floor(potAmount / 2) + potOffset },
-        { label: 'Pot',   amount: potAmount + potOffset },
+        { label: 'Min', value: minRaiseTo },
+        { label: '½ Pot', value: potFraction(0.5) },
+        { label: '¾ Pot', value: potFraction(0.75) },
+        { label: 'Pot', value: potFraction(1) },
       ]
-
-  const maxValid = activePlayer.chips + activePlayer.currentBet
-  const minValid = canRaise ? currentBet : 0
-
-  const quickBets = presets.filter(({ amount }, i, arr) =>
-    amount > minValid &&
-    amount > 0 &&
-    amount <= maxValid &&
-    arr.findIndex(p => p.amount === amount) === i
-  )
+  ).filter((p, i, all) => p.value >= minRaiseTo && p.value < maxRaiseTo && all.findIndex(o => o.value === p.value) === i)
 
   return (
     <div className="action-panel">
       <div className="action-panel-player-info">
-        <span className="action-panel-name">{activePlayer.name}</span>
-        <span className="action-panel-chips chip-badge">{activePlayer.chips.toLocaleString()}</span>
-        {currentBet > 0 && (
-          <span className="action-panel-to-call">
-            {toCall > 0 ? `To call: ${callAmount}` : 'Checked'}
-          </span>
-        )}
+        <span className="action-panel-name">{player.name}</span>
+        <span className="action-panel-chips chip-badge">{chips(player.chips)}</span>
+        {toCall > 0 && <span className="action-panel-to-call">To call: {chips(callAmount)}</span>}
       </div>
 
-      {/* Bet/Raise input */}
-      {(canBet || canRaise) && (
+      {canSizeRaise && (
         <div className="action-bet-input-section">
           <div className="action-bet-input-row">
             <input
               type="number"
               className="action-bet-input"
-              value={betInput}
-              onChange={e => { setBetInput(e.target.value); setBetError('') }}
-              onKeyDown={handleBetKeyDown}
-              placeholder={canBet ? `Min: ${bigBlind}` : `Min raise to: ${minRaise}`}
-              min={canBet ? 1 : minRaise}
-              max={activePlayer.chips}
+              value={amount}
+              onChange={e => { setAmount(e.target.value); setError('') }}
+              onKeyDown={e => e.key === 'Enter' && submitRaise()}
+              placeholder={`${raiseWord} ${chips(minRaiseTo)} – ${chips(maxRaiseTo)}`}
+              min={minRaiseTo}
+              max={maxRaiseTo}
             />
-            <button
-              className="btn-primary action-bet-submit-btn"
-              onClick={canBet ? handleBet : handleRaise}
-              disabled={!betInput}
-            >
-              {canBet ? 'Bet' : 'Raise'}
+            <button className="btn-primary action-bet-submit-btn" onClick={submitRaise} disabled={!amount}>
+              {legal.isBet ? 'Bet' : 'Raise'}
             </button>
           </div>
-          {betError && <span className="action-bet-error">{betError}</span>}
-
-          {quickBets.length > 0 && (
+          {error && <span className="action-bet-error">{error}</span>}
+          {presets.length > 0 && (
             <div className="action-quick-bets">
-              {quickBets.map(({ amount, label }) => (
+              {presets.map(p => (
                 <button
-                  key={label}
+                  key={p.label}
                   className="btn-ghost action-quick-bet-btn"
-                  onClick={() => setQuickBet(amount)}
+                  onClick={() => { setAmount(String(p.value)); setError('') }}
                 >
-                  {label}
+                  {p.label}
                 </button>
               ))}
             </div>
@@ -178,31 +100,25 @@ export default function ActionPanel() {
         </div>
       )}
 
-      {/* Action buttons */}
       <div className="action-buttons">
-        <button className="btn-danger action-btn action-fold" onClick={handleFold}>
+        <button className="btn-danger action-btn action-fold" onClick={() => send('fold')}>
           Fold
         </button>
-
-        {canCheck && (
-          <button className="btn-ghost action-btn action-check" onClick={handleCheck}>
+        {legal.canCheck && (
+          <button className="btn-ghost action-btn action-check" onClick={() => send('check')}>
             Check
           </button>
         )}
-
-        {canCall && (
-          <button className="btn-success action-btn action-call" onClick={handleCall}>
-            {isCallAllIn ? 'Call (All-in)' : `Call ${callAmount}`}
+        {legal.canCall && (
+          <button className="btn-success action-btn action-call" onClick={() => send('call')}>
+            {legal.isCallAllIn ? `Call all-in ${chips(callAmount)}` : `Call ${chips(callAmount)}`}
           </button>
         )}
-
-        <button
-          className="btn-allin action-btn action-allin"
-          onClick={handleAllIn}
-          disabled={activePlayer.chips === 0}
-        >
-          All-in ({activePlayer.chips})
-        </button>
+        {legal.canAllIn && (
+          <button className="btn-allin action-btn action-allin" onClick={() => send('allin')}>
+            All-in {chips(maxRaiseTo)}
+          </button>
+        )}
       </div>
     </div>
   )

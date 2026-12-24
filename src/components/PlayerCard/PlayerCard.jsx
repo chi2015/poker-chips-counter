@@ -1,57 +1,73 @@
 import React from 'react'
+import { chips, ordinal } from '../../utils/format.js'
 import './PlayerCard.css'
 
-export default function PlayerCard({ player, isCurrentPlayer }) {
-  const statusClass = {
-    active: 'status-active',
-    folded: 'status-folded',
-    'all-in': 'status-allin',
-  }[player.status] || ''
+const STATUS_CLASS = {
+  active: 'status-active',
+  folded: 'status-folded',
+  allin: 'status-allin',
+  out: 'status-folded',
+}
+
+export default function PlayerCard({ player, seat, hand }) {
+  const isOut = player.status === 'out'
+  const isToAct = hand.toAct === seat
+  const isButton = hand.buttonSeat === seat
+  const isSmallBlind = hand.sbSeat === seat && !hand.deadSmallBlind
+  const isBigBlind = hand.bbSeat === seat
+
+  const statusText = isOut
+    ? player.place ? `OUT · ${ordinal(player.place)}` : 'OUT'
+    : isToAct ? 'TO ACT'
+    : player.status === 'allin' ? 'ALL IN'
+    : player.status.toUpperCase()
 
   const cardClass = [
     'player-card',
-    player.isActive ? 'player-card--active' : '',
-    player.status === 'folded' ? 'player-card--folded' : '',
-    player.status === 'all-in' ? 'player-card--allin' : '',
-    isCurrentPlayer ? 'player-card--current' : '',
+    isToAct && 'player-card--active',
+    player.status === 'folded' && 'player-card--folded',
+    player.status === 'allin' && 'player-card--allin',
+    isOut && 'player-card--out',
   ].filter(Boolean).join(' ')
 
   return (
     <div className={cardClass}>
-      {/* Active indicator */}
-      {player.isActive && <div className="player-card-active-pulse" />}
+      {isToAct && <div className="player-card-active-pulse" />}
 
-      {/* Header row */}
       <div className="player-card-header">
         <div className="player-card-name-row">
-          {player.isDealer && <span className="dealer-chip" title="Dealer">D</span>}
-          {player.isSmallBlind && <span className="dealer-chip sb-chip" title="Small Blind">SB</span>}
-          {player.isBigBlind && <span className="dealer-chip bb-chip" title="Big Blind">BB</span>}
+          {isButton && (
+            <span className="dealer-chip" title={isOut ? 'Dead button' : 'Dealer'}>D</span>
+          )}
+          {isSmallBlind && <span className="dealer-chip sb-chip" title="Small blind">SB</span>}
+          {isBigBlind && <span className="dealer-chip bb-chip" title="Big blind">BB</span>}
           <span className="player-card-name">{player.name}</span>
         </div>
-        <span className={`player-status-badge ${statusClass}`}>
-          {player.status === 'active' && player.isActive ? 'YOUR TURN' : player.status.toUpperCase().replace('-', ' ')}
-        </span>
+        <span className={`player-status-badge ${STATUS_CLASS[player.status] ?? ''}`}>{statusText}</span>
       </div>
 
-      {/* Chips */}
-      <div className="player-card-chips">
-        <span className="player-card-chips-label">Chips</span>
-        <span className="player-card-chips-value">{player.chips.toLocaleString()}</span>
-      </div>
-
-      {/* Current bet */}
-      {player.currentBet > 0 && (
-        <div className="player-card-bet">
-          <span className="player-card-bet-label">Bet</span>
-          <span className="player-card-bet-value">{player.currentBet.toLocaleString()}</span>
+      {!isOut && (
+        <div className="player-card-chips">
+          <span className="player-card-chips-label">Chips</span>
+          <span className="player-card-chips-value">{chips(player.chips)}</span>
         </div>
       )}
 
-      {/* Folded overlay */}
-      {player.status === 'folded' && (
-        <div className="player-card-fold-overlay">FOLDED</div>
+      {player.bet > 0 && (
+        <div className="player-card-bet">
+          <span className="player-card-bet-label">Bet</span>
+          <span className="player-card-bet-value">{chips(player.bet)}</span>
+        </div>
       )}
+
+      {player.ante > 0 && (
+        <div className="player-card-bet">
+          <span className="player-card-bet-label">Ante</span>
+          <span className="player-card-bet-value">{chips(player.ante)}</span>
+        </div>
+      )}
+
+      {player.status === 'folded' && <div className="player-card-fold-overlay">FOLDED</div>}
     </div>
   )
 }
